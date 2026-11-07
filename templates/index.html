@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="hi">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SachCheck — Sach ki Jaanch</title>
+<title>SachCheck — Is It Real?</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: Calibri, system-ui, sans-serif; background: #FBF7F0; margin: 0; color: #232B3A; }
@@ -30,53 +30,53 @@
 <body>
 <header>
   <h1>🔍 SachCheck</h1>
-  <p>Ye sach hai... ya banaya gaya hai?</p>
+  <p>Is this real... or made up?</p>
 </header>
 <div class="wrap">
   <div class="legend">
-    <span class="chip g">70+ · Bharosa karo — Trustworthy</span>
-    <span class="chip o">50–69 · Shak hai — Suspicious</span>
-    <span class="chip r">50 se kam · Bharosa mat karo — Not Trustworthy</span>
+    <span class="chip g">70+ · Trustworthy</span>
+    <span class="chip o">50–69 · Suspicious</span>
+    <span class="chip r">Below 50 · Not Trustworthy</span>
   </div>
   <div class="grid">
     <div class="card">
-      <h2>📄 Kaagaz Jaanch</h2>
-      <p>Document ya photo ki ELA + metadata jaanch — edit ka nishan milega.</p>
+      <h2>📄 Document Check</h2>
+      <p>ELA + metadata analysis of a document or photo — detects traces of editing.</p>
       <form action="/check" method="post" enctype="multipart/form-data">
         <input type="hidden" name="kind" value="document">
         <input type="file" name="file" accept="image/*" required>
-        <button type="submit">Jaanch karo</button>
+        <button type="submit">Check now</button>
       </form>
     </div>
     <div class="card">
-      <h2>🙂 Chehra Jaanch</h2>
-      <p>Photo asli hai ya AI/deepfake — 6 signals ki vision jaanch.</p>
+      <h2>🙂 Photo Check</h2>
+      <p>Is a photo real or AI/deepfake — vision analysis across 6 signals, plus forensic checks.</p>
       <form action="/check" method="post" enctype="multipart/form-data">
         <input type="hidden" name="kind" value="photo">
         <input type="file" name="file" accept="image/*" required>
-        <button type="submit">Jaanch karo</button>
+        <button type="submit">Check now</button>
       </form>
     </div>
     <div class="card">
-      <h2>🎙️ Awaaz Jaanch</h2>
-      <p>WAV awaaz asli hai ya clone — zor ke natural badlaav se jaanch.</p>
+      <h2>🎙️ Voice Check</h2>
+      <p>Is a WAV voice real or cloned — judged by natural variation in loudness.</p>
       <form action="/check" method="post" enctype="multipart/form-data">
         <input type="hidden" name="kind" value="voice">
         <input type="file" name="file" accept=".wav,audio/*" required>
-        <button type="submit">Jaanch karo</button>
+        <button type="submit">Check now</button>
       </form>
     </div>
     <div class="card">
-      <h2>🎬 Video Jaanch</h2>
-      <p>Video se frame nikaal kar deepfake jaanch — sabse kamzor frame hi score.</p>
+      <h2>🎬 Video Check</h2>
+      <p>Frames sampled across the whole video are checked for deepfakes.</p>
       <form action="/check" method="post" enctype="multipart/form-data">
         <input type="hidden" name="kind" value="video">
         <input type="file" name="file" accept="video/*" required>
-        <button type="submit">Jaanch karo</button>
+        <button type="submit">Check now</button>
       </form>
     </div>
   </div>
-  <p class="note">Shak ho to paise ya jaankari bilkul mat do — <b>1930</b> (cyber helpline) par report karo.</p>
+  <p class="note">If anything looks suspicious, never send money or personal details — report it on <b>1930</b> (cyber helpline).</p>
 </div>
 <footer>SachCheck · HacktoberFest '26 · Team DHT</footer>
 </body>

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="hi">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -44,19 +44,19 @@
       {% for line in info %}<p class="info">{{ line }}</p>{% endfor %}
       {% if summary %}<p class="summary">{{ summary }}</p>{% endif %}
       {% if reasons %}
-        <h3>Kaaran</h3>
+        <h3>Why this score</h3>
         {% for title, detail in reasons %}
           <div class="reason"><b>{{ title }}</b>{% if detail %}<span>{{ detail }}</span>{% endif %}</div>
         {% endfor %}
       {% endif %}
       {% if ela_url %}
         <img class="ela" src="{{ ela_url }}" alt="ELA map">
-        <p class="cap">ELA map — garam (chamkata) hissa = shak wala hissa</p>
+        <p class="cap">ELA map — bright (hot) areas are the suspicious areas</p>
       {% endif %}
     {% endif %}
-    <a class="back" href="/">← Dusri file check karo</a>
+    <a class="back" href="/">← Check another file</a>
   </div>
-  <footer>SachCheck ek madadgaar signal hai, kanooni saboot nahi.<br>Shak ho to <b>1930</b> (cyber helpline) pe report karo.</footer>
+  <footer>SachCheck is a helpful signal, not legal proof.<br>If in doubt, report it on <b>1930</b> (cyber helpline).</footer>
 </div>
 </body>
 </html>

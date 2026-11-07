@@ -60,13 +60,13 @@ def metadata_flags(path):
                 meta[name] = str(val)[:80]
         software = meta.get("Software", "")
         if any(s in software for s in ("Photoshop", "GIMP", "Canva", "Picsart", "Snapseed")):
-            flags.append((f"EDITING SOFTWARE KA NISHAN: '{software}' mila", 20))
+            flags.append((f"EDITING SOFTWARE SIGNATURE: found '{software}'", 20))
         if not meta:
-            # Scan, screenshot aur WhatsApp photo me EXIF hota hi nahi —
-            # ye aam baat hai, ispar number nahi katna chahiye.
-            flags.append(("METADATA NAHI MILA: scan/WhatsApp photo me ye aam hai — ispar number nahi kata", 0))
+            # Scans, screenshots and WhatsApp photos carry no EXIF at
+            # all — that is normal, so no points are deducted for it.
+            flags.append(("NO METADATA FOUND: this is normal for scans/WhatsApp photos — no points deducted", 0))
     except Exception:
-        flags.append(("METADATA PADH NAHI PAYE — ispar number nahi kata", 0))
+        flags.append(("COULD NOT READ METADATA — no points deducted for this", 0))
     return flags
 
 AI_TAG_MARKERS = (b"midjourney", b"dall-e", b"dalle", b"stable diffusion",
@@ -124,21 +124,21 @@ def apply_forensic_cap(gem_score, signals, from_video=False):
     flags = []
     if signals.get("ai_tag"):
         final = min(final, 20)
-        flags.append(f"AI GENERATOR KA NISHAN: file ke andar '{signals['ai_tag']}' generator ka tag mila — ye AI hone ka sabse pakka saboot hai, score 20 par roka gaya")
+        flags.append(f"AI GENERATOR SIGNATURE: a '{signals['ai_tag']}' generator tag was found inside the file — this is the strongest proof of AI generation, so the score was capped at 20")
     if signals.get("editing"):
         final = max(0, final - 15)
-        flags.append(f"EDITING SOFTWARE KA NISHAN: '{signals['editing']}' mila — score se 15 number kate")
+        flags.append(f"EDITING SOFTWARE SIGNATURE: found '{signals['editing']}' — 15 points deducted")
     if not from_video:
         if signals.get("whatsapp"):
             if final > 65:
                 final = 65
-            flags.append("WHATSAPP FORWARD: ye photo WhatsApp se aayi hui lagti hai — WhatsApp ki compression me asli forensic nishan mit jate hain, isliye aisi photo ko pakka 'asli' (70+) nahi kaha ja sakta, score 65 par roka gaya")
+            flags.append("WHATSAPP FORWARD: this photo appears to have arrived via WhatsApp — WhatsApp compression destroys the original forensic traces, so a forwarded photo cannot be certified 'Trustworthy' (70+); the score was capped at 65")
         elif not signals.get("camera"):
             if final > 69:
                 final = 69
-            flags.append("CAMERA KA SABOOT NAHI MILA: file me kisi camera/phone ka metadata (model, samay) nahi hai. AI ke nishan na milna, asli hone ka saboot nahi hota — isliye score 69 par roka gaya")
+            flags.append("NO CAMERA PROOF FOUND: the file carries no camera/phone metadata (model, time). Not finding AI signs is NOT proof of being real — so the score was capped at 69")
         else:
-            flags.append("CAMERA METADATA MILA: photo me asli camera/phone ka record (model/samaye) hai — ye asli hone ka sakaratmak saboot hai")
+            flags.append("CAMERA METADATA FOUND: the photo carries a real camera/phone record (model/time) — positive evidence that it is genuine")
     return final, flags
 
 def kaagaz_jaanch(path):
@@ -151,13 +151,13 @@ def kaagaz_jaanch(path):
     # hota hai — use galti se editing mat samjho (purani galti yahi thi,
     # isiliye asli certificate bhi Suspicious aa jata tha).
     if 1 <= hot <= 10 and max_z > 10:
-        flags.append(("ELA HOTSPOT: sirf ek chhote hisse ka compression pattern baaki kagaz se bahut alag hai — wahi hissa badla gaya ho sakta hai", 35))
+        flags.append(("ELA HOTSPOT: one small area has a compression pattern very different from the rest of the document — that part may have been altered", 35))
     elif 1 <= hot <= 10 and max_z > 6:
-        flags.append(("ELA SHAK: ek chhote hisse ka pattern thoda alag hai", 15))
+        flags.append(("ELA SUSPICION: one small area's pattern is slightly different from the rest", 15))
     elif hot > 10:
-        flags.append(("ELA PATTERN FAILA HUA: poore kagaz me compression ke nishan ghule hue hain — text/print par ye aam baat hai", 5))
+        flags.append(("ELA PATTERN SPREAD OUT: compression traces are spread across the whole document — common in text/print", 5))
     else:
-        flags.append(("ELA SAAF: poore kagaz ka pattern ek jaisa hai", 0))
+        flags.append(("ELA CLEAN: the compression pattern is uniform across the whole document", 0))
     score = 100
     for _, penalty in flags:
         score -= penalty
@@ -165,10 +165,10 @@ def kaagaz_jaanch(path):
 
 def band(score):
     if score >= 70:
-        return "Bharosa karo — Trustworthy"
+        return "Trustworthy"
     if score >= 50:
-        return "Shak hai — Suspicious"
-    return "Bharosa mat karo — Not Trustworthy"
+        return "Suspicious"
+    return "Not Trustworthy"
 
 def rang(score):
     if score >= 70:
@@ -184,30 +184,29 @@ def chehra_jaanch(path, from_video=False, filename=""):
     import google.generativeai as genai
     key = os.environ.get("GEMINI_API_KEY", "")
     if not key:
-        return None, "GEMINI_API_KEY set nahi hai — Chehra Jaanch ke liye key chahiye"
+        return None, "GEMINI_API_KEY is not set — it is required for the Photo Check"
     genai.configure(api_key=key)
     img = Image.open(path).convert("RGB")
     img.thumbnail((1024, 1024))
-    prompt = ("Tum ek photo forensic checker ho. Photo ke in 6 signals ko EK-EK karke jaancho, "
-              "aur HAR signal ke baare me ek alag flag likho — chahe wo signal saaf ho ya shak wala ho, "
-              "khaali mat chhodo: "
-              "1) Skin texture — pores, lines dikh rahe hain ya plastic jaisi smooth hai? "
-              "2) Haath aur ungliyaan — ginati, jod, aakaar sahi hai ya bigde hue? "
-              "3) Kaan aur unke kinare — shape, jod, symmetry sahi hai? "
-              "4) Aankhen aur chashma — reflection, frame ka jod, symmetry sahi hai? "
-              "5) Background — warping, distortion, text ya cheezein bigdi hui hain? "
-              "6) Lighting aur shadow — chehre aur background ki roshni match karti hai? "
-              "SABSE ZAROORI BAAT: aaj ke AI generator skin ke pores, acne, aankhon ke reflection — "
-              "sab kuch itna realistic bana dete hain ki aankh se pakadna lagbhag mumkin nahi. "
-              "Isliye 'koi gadbad nahi dikhi' ka matlab 'ye pakka asli hai' BILKUL nahi hota. "
-              "Dusri taraf, phone/webcam photo me natural noise, halki blur aur JPEG compression NORMAL hai — "
-              "sirf inhe AI ka nishan mat samajhna. "
-              "Score ka scale: saaf AI nishan dikhe to 40 se neeche; halka shak ho to 40-60; "
-              "koi nishan nahi mila to 61-75 ke beech do — isse upar KABHI mat do, kyunki bina camera ke "
-              "saboot ke koi bhi photo aankh bharose pakki asli sabit nahi hoti. Summary me imaandari se likho "
-              "ki 'nishan nahi mile' hai ya 'asli sabit hua' hai — dono me farak hai. "
-              "Sirf JSON do: {\"score\": 0-100, \"summary\": \"2 line me detail faisla\", "
-              "\"flags\": [\"Signal ka naam: kya dekha, detail me (zyada se zyada 2 chhoti line) — kam se kam 6 flags, har signal ek\"]}")
+    prompt = ("You are a photo forensic checker. Examine these 6 signals ONE BY ONE and write a "
+              "separate flag for EVERY signal — whether it looks clean or suspicious, do not skip any: "
+              "1) Skin texture — are pores and fine lines visible, or is the skin plastic-smooth? "
+              "2) Hands and fingers — are the count, joints and shape correct, or deformed? "
+              "3) Ears and their edges — are the shape, joins and symmetry correct? "
+              "4) Eyes and glasses — are reflections, frame joins and symmetry correct? "
+              "5) Background — is there any warping, distortion, or broken text or objects? "
+              "6) Lighting and shadows — does the light on the face match the background? "
+              "MOST IMPORTANT: today's AI generators fake skin pores, acne and eye reflections so "
+              "realistically that catching them by eye alone is nearly impossible. So 'I found nothing "
+              "wrong' does NOT mean 'this is definitely real'. On the other hand, natural noise, slight "
+              "blur and JPEG compression are NORMAL in phone/webcam photos — do not treat those alone "
+              "as AI signs. "
+              "Scoring scale: clear AI signs → below 40; slight suspicion → 40-60; no signs found → "
+              "between 61 and 75 — NEVER go above that, because without camera evidence no photo can "
+              "be proven genuine by eye alone. In the summary, state honestly whether it is 'no signs "
+              "found' or 'proven real' — there is a difference between the two. "
+              "Reply in English, JSON only: {\"score\": 0-100, \"summary\": \"the detailed verdict in 2 lines\", "
+              "\"flags\": [\"Signal name: what you observed, in detail (at most 2 short lines) — at least 6 flags, one per signal\"]}")
     # Chain chhoti rakhi hai jaan-boojh kar: Vercel function ki limit 60
     # second hai. Purani chain (3 model x 2 try x 40s) usi limit se bahar
     # jaakar 504 timeout deti thi. Ab har model sirf 1 try, 15s timeout —
@@ -227,8 +226,8 @@ def chehra_jaanch(path, from_video=False, filename=""):
             last_err = f"{name}: {type(e).__name__}"
             time.sleep(0.5)
     if data is None:
-        return None, ("Gemini ke teeno model abhi quota/busy par atke hain — thodi der baad phir try karo "
-                      f"(aakhri error: {last_err})")
+        return None, ("All three Gemini models are stuck on quota/busy right now — please try again in a little while "
+                      f"(last error: {last_err})")
     # Visual score ke upar forensic rok — yahi asal fix hai. Gemini ki
     # aankh akele faisla nahi karegi; file ke saboot bhi bolenge.
     gem_score = data.get("score", 50)
@@ -236,10 +235,10 @@ def chehra_jaanch(path, from_video=False, filename=""):
     final, cap_flags = apply_forensic_cap(gem_score, signals, from_video=from_video)
     data["score"] = final
     data["flags"] = list(data.get("flags", [])) + cap_flags
-    data["info"] = (f"Gemini ne aankh se {gem_score}/100 diya; file ke forensic signals "
-                    f"ke baad final score {final}/100 hai")
+    data["info"] = (f"Gemini scored {gem_score}/100 by eye; after the file's forensic signals, "
+                    f"the final score is {final}/100")
     if signals.get("c2pa"):
-        data["flags"].append("CONTENT CREDENTIALS (C2PA): file me digital signature wala record mila hai — photo kis tool se bani, iska pata usi record se lag sakta hai")
+        data["flags"].append("CONTENT CREDENTIALS (C2PA): the file carries a digital-signature record — it can reveal which tool created this photo")
     return data, None
 
 def video_frames(path, max_frames=3):
@@ -270,22 +269,22 @@ def awaaz_jaanch(path):
         sr = w.getframerate()
         audio = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
     except Exception:
-        return None, "Abhi sirf WAV file chalegi — MP3 ko WAV me badal ke try karo"
+        return None, "Only WAV files work for now — convert the MP3 to WAV and try again"
     if len(audio) < sr // 2:
-        return None, "Audio bahut chhota hai — kam se kam 2-3 second ki awaaz do"
+        return None, "The audio is too short — provide at least 2–3 seconds of voice"
     win = max(1, int(sr * 0.05))
     n = (len(audio) // win) * win
     energies = np.sqrt(np.mean(audio[:n].reshape(-1, win) ** 2, axis=1))
     variation = float(np.std(energies) / (np.mean(energies) + 1e-9))
     score = 100
     if variation < 0.35:
-        flags = [("AWAAZ BAHUT FLAT", "Poori awaaz ek hi zor pe hai — clone/synthetic ka pattern")]
+        flags = [("VOICE TOO FLAT", "The entire voice stays at one loudness level — a clone/synthetic pattern")]
         score -= 35
     elif variation < 0.60:
-        flags = [("AWAAZ THODI FLAT", "Awaaz me badlaav kam hai — dhyaan se suno")]
+        flags = [("VOICE SOMEWHAT FLAT", "There is little variation in the voice — listen carefully")]
         score -= 15
     else:
-        flags = [("AWAAZ NATURAL", "Awaaz ke zor me natural badlaav hai")]
+        flags = [("VOICE NATURAL", "The loudness of the voice varies naturally")]
     return {"score": max(0, score), "flags": flags}, None
 
 @app.route("/")
@@ -308,8 +307,8 @@ def check():
     ela_url = None
     summary = None
     error = None
-    kind_label = {"document": "Kaagaz Jaanch", "photo": "Chehra Jaanch",
-                  "voice": "Awaaz Jaanch", "video": "Video Jaanch"}.get(kind, kind)
+    kind_label = {"document": "Document Check", "photo": "Photo Check",
+                  "voice": "Voice Check", "video": "Video Check"}.get(kind, kind)
     if kind == "document":
         score, flags, anomaly, diff = kaagaz_jaanch(path)
         ela_buffer = io.BytesIO()
@@ -330,7 +329,7 @@ def check():
     elif kind == "video":
         frames = video_frames(path)
         if not frames:
-            error = "Video se frame nahi nikaale ja sake — MP4 video try karo"
+            error = "Could not extract frames from the video — please try an MP4 video"
         else:
             from concurrent.futures import ThreadPoolExecutor
             with ThreadPoolExecutor(max_workers=len(frames)) as pool:
@@ -349,7 +348,7 @@ def check():
                 # beech wala (median) frame; saboot sabse kamzor frame ke.
                 ordered = sorted(scores)
                 score = ordered[len(ordered) // 2]
-                info.append(f"{len(frames)} frame (poori video se bikhre hue) check kiye — video ka score beech wala (median) frame hai, saboot sabse kamzor frame ke hain")
+                info.append(f"Checked {len(frames)} frames sampled across the whole video — the video score is the median frame; the evidence shown is from the weakest frame")
                 reasons = [(flag, "") for flag in worst.get("flags", [])]
     elif kind == "voice":
         data, err = awaaz_jaanch(path)
