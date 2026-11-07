@@ -4,6 +4,7 @@ import io
 import base64
 import json
 import wave
+import re
 import numpy as np
 from PIL import Image, ImageChops
 import piexif
@@ -68,6 +69,78 @@ def metadata_flags(path):
         flags.append(("METADATA PADH NAHI PAYE — ispar number nahi kata", 0))
     return flags
 
+AI_TAG_MARKERS = (b"midjourney", b"dall-e", b"dalle", b"stable diffusion",
+                  b"adobe firefly", b"openai", b"comfyui", b"automatic1111",
+                  b"invokeai", b"ideogram", b"leonardo.ai")
+EDIT_SOFTWARE = ("Photoshop", "GIMP", "Canva", "Picsart", "Snapseed", "Lightroom")
+
+def photo_forensic(path, filename=""):
+    """Photo ke file-level forensic signals — Gemini ki aankh ke alawa ke saboot.
+    ai_tag: file ke andar AI generator ka naam/tag (sabse pakka AI saboot)
+    editing: editing software ka tag; camera: asli camera/phone ka EXIF record
+    whatsapp: filename se WhatsApp-forward pehchan; c2pa: Content Credentials"""
+    signals = {"ai_tag": None, "editing": None, "camera": False,
+               "whatsapp": False, "c2pa": False}
+    name = (filename or os.path.basename(path or "")).lower()
+    if re.search(r"-wa\d{3,}", name) or "whatsapp" in name:
+        signals["whatsapp"] = True
+    try:
+        with open(path, "rb") as fh:
+            low = fh.read().lower()
+        for marker in AI_TAG_MARKERS:
+            if marker in low:
+                signals["ai_tag"] = marker.decode("utf-8", "ignore")
+                break
+        if b"c2pa" in low or b"jumbf" in low or b"content credentials" in low:
+            signals["c2pa"] = True
+    except Exception:
+        pass
+    try:
+        exif = piexif.load(path)
+        meta = {}
+        for ifd in ("0th", "Exif", "GPS"):
+            for tag, val in exif.get(ifd, {}).items():
+                tname = piexif.TAGS.get(ifd, {}).get(tag, {}).get("name", str(tag))
+                if isinstance(val, bytes):
+                    val = val.decode("utf-8", "ignore")
+                meta[tname] = str(val)
+        if meta.get("Make") or meta.get("Model"):
+            signals["camera"] = True
+        software = meta.get("Software", "")
+        for s in EDIT_SOFTWARE:
+            if s.lower() in software.lower():
+                signals["editing"] = software[:60]
+                break
+    except Exception:
+        pass
+    return signals
+
+def apply_forensic_cap(gem_score, signals, from_video=False):
+    """Gemini ke visual score ko forensic signals se rokna/cap karna.
+    'AI ke nishan nahi mile' ka matlab 'pakka asli' NAHI hota — aaj ke AI
+    generator pores/reflection tak fake bana dete hain. Bina camera ke
+    sakaratmak saboot ke photo ko 'Bharosa karo' (70+) nahi mil sakta."""
+    final = gem_score
+    flags = []
+    if signals.get("ai_tag"):
+        final = min(final, 20)
+        flags.append(f"AI GENERATOR KA NISHAN: file ke andar '{signals['ai_tag']}' generator ka tag mila — ye AI hone ka sabse pakka saboot hai, score 20 par roka gaya")
+    if signals.get("editing"):
+        final = max(0, final - 15)
+        flags.append(f"EDITING SOFTWARE KA NISHAN: '{signals['editing']}' mila — score se 15 number kate")
+    if not from_video:
+        if signals.get("whatsapp"):
+            if final > 65:
+                final = 65
+            flags.append("WHATSAPP FORWARD: ye photo WhatsApp se aayi hui lagti hai — WhatsApp ki compression me asli forensic nishan mit jate hain, isliye aisi photo ko pakka 'asli' (70+) nahi kaha ja sakta, score 65 par roka gaya")
+        elif not signals.get("camera"):
+            if final > 69:
+                final = 69
+            flags.append("CAMERA KA SABOOT NAHI MILA: file me kisi camera/phone ka metadata (model, samay) nahi hai. AI ke nishan na milna, asli hone ka saboot nahi hota — isliye score 69 par roka gaya")
+        else:
+            flags.append("CAMERA METADATA MILA: photo me asli camera/phone ka record (model/samaye) hai — ye asli hone ka sakaratmak saboot hai")
+    return final, flags
+
 def kaagaz_jaanch(path):
     stats, diff = ela_analysis(path)
     flags = metadata_flags(path)
@@ -106,7 +179,7 @@ def rang(score):
 
 CHEHRA_MODELS = ["gemini-3-flash-preview", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
 
-def chehra_jaanch(path):
+def chehra_jaanch(path, from_video=False, filename=""):
     import time
     import google.generativeai as genai
     key = os.environ.get("GEMINI_API_KEY", "")
@@ -124,30 +197,50 @@ def chehra_jaanch(path):
               "4) Aankhen aur chashma — reflection, frame ka jod, symmetry sahi hai? "
               "5) Background — warping, distortion, text ya cheezein bigdi hui hain? "
               "6) Lighting aur shadow — chehre aur background ki roshni match karti hai? "
-              "YAAD RAKHO: webcam ya phone photo me natural noise, halki blur aur JPEG compression NORMAL hai — "
-              "inhe AI ka nishan mat samajhna. Score sirf tab kam karo jab saaf AI artifact dikhe. "
-              "Score ka scale: koi AI nishan nahi mila to 85-95; halka shak ho to 60-84; "
-              "saaf AI nishan dikhe to 40 se neeche; poori tarah AI-generated lage to 20 se neeche. "
+              "SABSE ZAROORI BAAT: aaj ke AI generator skin ke pores, acne, aankhon ke reflection — "
+              "sab kuch itna realistic bana dete hain ki aankh se pakadna lagbhag mumkin nahi. "
+              "Isliye 'koi gadbad nahi dikhi' ka matlab 'ye pakka asli hai' BILKUL nahi hota. "
+              "Dusri taraf, phone/webcam photo me natural noise, halki blur aur JPEG compression NORMAL hai — "
+              "sirf inhe AI ka nishan mat samajhna. "
+              "Score ka scale: saaf AI nishan dikhe to 40 se neeche; halka shak ho to 40-60; "
+              "koi nishan nahi mila to 61-75 ke beech do — isse upar KABHI mat do, kyunki bina camera ke "
+              "saboot ke koi bhi photo aankh bharose pakki asli sabit nahi hoti. Summary me imaandari se likho "
+              "ki 'nishan nahi mile' hai ya 'asli sabit hua' hai — dono me farak hai. "
               "Sirf JSON do: {\"score\": 0-100, \"summary\": \"2 line me detail faisla\", "
               "\"flags\": [\"Signal ka naam: kya dekha, detail me (zyada se zyada 2 chhoti line) — kam se kam 6 flags, har signal ek\"]}")
-    # Ek hi model par atke rehna purani galti thi: us model ka free quota
-    # khatm hote hi pura Chehra fail ho jata tha. Ab chain hai — ek model
-    # quota/busy de to agla apne aap try hota hai, har model 2 baar.
+    # Chain chhoti rakhi hai jaan-boojh kar: Vercel function ki limit 60
+    # second hai. Purani chain (3 model x 2 try x 40s) usi limit se bahar
+    # jaakar 504 timeout deti thi. Ab har model sirf 1 try, 15s timeout —
+    # quota error waise bhi turant aa jata hai, to chain tez chalti hai.
     last_err = ""
+    data = None
     for name in CHEHRA_MODELS:
-        for attempt in range(2):
-            try:
-                model = genai.GenerativeModel(name)
-                resp = model.generate_content([prompt, img],
-                                              generation_config={"max_output_tokens": 900},
-                                              request_options={"timeout": 40})
-                txt = resp.text.replace("```json", "").replace("```", "").strip()
-                return json.loads(txt), None
-            except Exception as e:
-                last_err = f"{name}: {type(e).__name__}"
-                time.sleep(1.5)
-    return None, ("Gemini ke teeno model abhi quota/busy par atke hain — thodi der baad phir try karo "
-                  f"(aakhri error: {last_err})")
+        try:
+            model = genai.GenerativeModel(name)
+            resp = model.generate_content([prompt, img],
+                                          generation_config={"max_output_tokens": 700},
+                                          request_options={"timeout": 15})
+            txt = resp.text.replace("```json", "").replace("```", "").strip()
+            data = json.loads(txt)
+            break
+        except Exception as e:
+            last_err = f"{name}: {type(e).__name__}"
+            time.sleep(0.5)
+    if data is None:
+        return None, ("Gemini ke teeno model abhi quota/busy par atke hain — thodi der baad phir try karo "
+                      f"(aakhri error: {last_err})")
+    # Visual score ke upar forensic rok — yahi asal fix hai. Gemini ki
+    # aankh akele faisla nahi karegi; file ke saboot bhi bolenge.
+    gem_score = data.get("score", 50)
+    signals = photo_forensic(path, filename)
+    final, cap_flags = apply_forensic_cap(gem_score, signals, from_video=from_video)
+    data["score"] = final
+    data["flags"] = list(data.get("flags", [])) + cap_flags
+    data["info"] = (f"Gemini ne aankh se {gem_score}/100 diya; file ke forensic signals "
+                    f"ke baad final score {final}/100 hai")
+    if signals.get("c2pa"):
+        data["flags"].append("CONTENT CREDENTIALS (C2PA): file me digital signature wala record mila hai — photo kis tool se bani, iska pata usi record se lag sakta hai")
+    return data, None
 
 def video_frames(path, max_frames=3):
     import cv2
@@ -225,12 +318,14 @@ def check():
         info.append(f"ELA anomaly: {anomaly:.2f}")
         reasons = [(name, "") for name, _ in flags]
     elif kind == "photo":
-        data, err = chehra_jaanch(path)
+        data, err = chehra_jaanch(path, filename=file.filename)
         if err:
             error = err
         else:
             score = data.get("score", 50)
             summary = data.get("summary")
+            if data.get("info"):
+                info.append(data["info"])
             reasons = [(flag, "") for flag in data.get("flags", [])]
     elif kind == "video":
         frames = video_frames(path)
@@ -239,7 +334,7 @@ def check():
         else:
             from concurrent.futures import ThreadPoolExecutor
             with ThreadPoolExecutor(max_workers=len(frames)) as pool:
-                results = list(pool.map(chehra_jaanch, frames))
+                results = list(pool.map(lambda p: chehra_jaanch(p, from_video=True), frames))
             scores = []
             worst = None
             for data, err in results:
