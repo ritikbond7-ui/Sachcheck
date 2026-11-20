@@ -21,6 +21,7 @@
   .card h2 { margin: 0 0 6px; font-size: 23px; color: #0D7A6E; }
   .card p { margin: 0 0 14px; color: #5A677D; font-size: 16px; min-height: 40px; }
   .card input[type=file] { width: 100%; margin-bottom: 12px; font-size: 15px; }
+  .card textarea { width: 100%; min-height: 92px; margin-bottom: 12px; font-size: 15px; padding: 9px; border: 1px solid #ccc; border-radius: 8px; font-family: inherit; resize: vertical; }
   .card button { width: 100%; background: #0D7A6E; color: #fff; border: 0; border-radius: 9px; padding: 11px; font-size: 17px; font-weight: 700; cursor: pointer; }
   .card button:hover { background: #0a655b; }
   .note { text-align: center; color: #5A677D; margin-top: 24px; font-size: 16px; }
@@ -49,11 +50,29 @@
       </form>
     </div>
     <div class="card">
+      <h2>💸 UPI Screenshot Check</h2>
+      <p>Got a payment screenshot? Check if it is genuine or a fake — UTR, date, amount and editing traces are all verified.</p>
+      <form action="/check" method="post" enctype="multipart/form-data">
+        <input type="hidden" name="kind" value="upi">
+        <input type="file" name="file" accept="image/*" required>
+        <button type="submit">Check now</button>
+      </form>
+    </div>
+    <div class="card">
       <h2>🙂 Photo Check</h2>
       <p>Is a photo real or AI/deepfake — vision analysis across 6 signals, plus forensic checks.</p>
       <form action="/check" method="post" enctype="multipart/form-data">
         <input type="hidden" name="kind" value="photo">
         <input type="file" name="file" accept="image/*" required>
+        <button type="submit">Check now</button>
+      </form>
+    </div>
+    <div class="card">
+      <h2>💬 Scam Message Check</h2>
+      <p>Paste any WhatsApp/SMS message — 12 known fraud patterns (digital arrest, KYC, lottery, OTP traps) are checked instantly.</p>
+      <form action="/check" method="post">
+        <input type="hidden" name="kind" value="message">
+        <textarea name="message_text" placeholder="Paste the suspicious message here..." required></textarea>
         <button type="submit">Check now</button>
       </form>
     </div>
