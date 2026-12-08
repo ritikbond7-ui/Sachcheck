@@ -38,7 +38,7 @@
     {% else %}
       <p class="kind">{{ kind_label }}</p>
       <p class="fname">{{ filename }}</p>
-      {% set rang_hex = '#1F8A4C' if rang == 'green' else ('#B96A00' if rang == 'orange' else '#C0392B') %}
+      {% set rang_hex = '#1F8A4C' if rang == 'green' else ('#B96A00' if rang == 'orange' else ('#5A677D' if rang == 'grey' else '#C0392B')) %}
       <div class="score" style="color: {{ rang_hex }}">{{ score }}<small>/100</small></div>
       <div class="band" style="background: {{ rang_hex }}">{{ band }}</div>
       {% for line in info %}<p class="info">{{ line }}</p>{% endfor %}

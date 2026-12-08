@@ -35,9 +35,10 @@
 </header>
 <div class="wrap">
   <div class="legend">
-    <span class="chip g">70+ · Trustworthy</span>
+    <span class="chip g">70+ · Trustworthy (only on positive proof)</span>
     <span class="chip o">50–69 · Suspicious</span>
     <span class="chip r">Below 50 · Not Trustworthy</span>
+    <span class="chip">❔ Unknown · no strong signs found — that is NOT a safety certificate</span>
   </div>
   <div class="grid">
     <div class="card">
@@ -69,7 +70,7 @@
     </div>
     <div class="card">
       <h2>💬 Scam Message Check</h2>
-      <p>Paste any WhatsApp/SMS message — 12 known fraud patterns (digital arrest, KYC, lottery, OTP traps) are checked instantly.</p>
+      <p>Paste any WhatsApp/SMS message — known fraud patterns in English + Hindi (digital arrest, KYC, lottery, OTP traps, lookalike bank links) are checked instantly. Any pattern found can never score green; no pattern found means "Unknown", not "safe".</p>
       <form action="/check" method="post">
         <input type="hidden" name="kind" value="message">
         <textarea name="message_text" placeholder="Paste the suspicious message here..." required></textarea>
@@ -78,7 +79,7 @@
     </div>
     <div class="card">
       <h2>🎙️ Voice Check</h2>
-      <p>Is a WAV voice real or cloned — judged by natural variation in loudness.</p>
+      <p>Is a WAV voice real or cloned — loudness variation gives one weak hint (never proof on its own).</p>
       <form action="/check" method="post" enctype="multipart/form-data">
         <input type="hidden" name="kind" value="voice">
         <input type="file" name="file" accept=".wav,audio/*" required>
@@ -87,7 +88,7 @@
     </div>
     <div class="card">
       <h2>🎬 Video Check</h2>
-      <p>Frames sampled across the whole video are checked for deepfakes.</p>
+      <p>8 frames sampled across the whole video are checked for deepfakes. Note: files above ~4.5 MB cannot be uploaded on the hosted (Vercel) version.</p>
       <form action="/check" method="post" enctype="multipart/form-data">
         <input type="hidden" name="kind" value="video">
         <input type="file" name="file" accept="video/*" required>
