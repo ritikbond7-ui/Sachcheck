@@ -102,3 +102,130 @@ Server smoke (asli `python app.py` boot): home 200, webhook verify OK, **Debug m
   hai aur multi-instance par share NAHI hota. Chhote scale par kaafi hai;
   bade launch par Redis/DB lagega.
 - GitHub push aur Vercel deploy is round me NAHI kiye — wo Ritik ka button hai.
+
+---
+
+# Fix Round 2 (9 Dec 2026) — verified code review ke baad
+
+Ek dusri, gehri code review aayi jisme reviewer ne kai bugs **chalakar**
+confirm kiye the (unke paas asli Gemini key/WhatsApp account NAHI tha —
+Gemini ka andar ka behaviour unke liye bhi mock tha). Is round me wahi
+sab theek kiya gaya; har fix ke saath review ke apne probe case par
+regression test hai (`tests/test_round2.py`, 31 naye tests).
+Backup: `sachcheck-github-backup-20261209/`.
+
+**Tests: 65/65 PASS** (purane 34 + naye 31).
+
+## 🔴 Critical — sab DONE
+1. **Imaandar verdict policy poore tool par — DONE.** UPI, document,
+   voice aur video jaanch ab **kabhi green ("Trustworthy") NAHI** hoti:
+   score 69 par capped, aur koi pakka bura saboot na mile to verdict
+   **Unknown — "koi red flag nahi mila"**. UPI ke saath hamesha
+   "apne bank app/SMS me credit dekho" wali salah (ye tool paisa
+   pahuncha ya NAHI, bata hi nahi sakta). Review ke probe (saaf PNG par
+   Gemini 80 → green; sifar se bani document image → 95 green; natural
+   awaaz → 100 green) ab teeno regression test me band hain.
+2. **Video scoring — DONE.** `video_jaanch` dobara likhi: verdict
+   **sabse kharab segment** tay karta hai; purani
+   `unknown = worst.unknown and score >= 60` wali line aur median wala
+   hisaab khatm — evidence aur verdict ab takra NAHI sakte.
+3. **Link userinfo bypass — DONE.** Host ab `urlsplit().hostname` se
+   nikalta hai; `https://hdfcbank.com:x@evil.ru/login` par ab sakht
+   "USERINFO TRICK" flag (severity 30) lagta hai — pehle zero flags the.
+4. **OTP protective bypass — DONE.** Protective-phrase ki chhoot ab
+   **sentence level** par hai: message ki shuruaat me "Never share OTP."
+   jodne se OTP pattern skip NAHI hota; bank ki asal chetaavni wali
+   sentence ab bhi maaf hai.
+5. **ELA flat-screen jhootha HOTSPOT — DONE.** Sigma floor ab kam se
+   kam 0.5 raw-diff unit hai (pehle median=0 par floor bhi ~0 ho jata
+   tha). Sada safed JPEG screen par hot_blocks = 0; saaf UPI test image
+   ab red NAHI aati (regression test: score ≥ 50, ≤ 69).
+
+## 🟠 High — sab DONE
+- **Regex DoS — DONE.** `_URL_RE` dobara likha: DNS-niyam wala seemit
+  label (≤63 chars, ek hi character-class run). 64k 'a-a-a-…' probe:
+  **2.8 sec → 0.1 sec**. Saath me message text par **5000-char cap**
+  (route + `sandesh_jaanch` dono me).
+- **WhatsApp signature fail-CLOSED — DONE.** Production (VERCEL env)
+  par `WHATSAPP_APP_SECRET` na ho to POST reject (403); bina secret ke
+  forged POST par bot reply NAHI karta. Local dev me warning ke saath
+  purana vyavhaar.
+- **WhatsApp message loss — DONE.** (a) Har message ka apna try/except —
+  ek crash se payload ke baaki message drop NAHI hote. (b) Dedupe mark
+  ab **safal processing ke baad** lagta hai — crash hue message par
+  Meta ka retry swallow NAHI hota. (c) `_gemini_json` me image kholna
+  try ke andar hai (`_load_rgb`) — kharab image par saaf error, exception
+  bahar NAHI.
+- **Reaction/junk — DONE.** Emoji reaction par bot chup rehta hai
+  (HELP_REPLY NAHI). WhatsApp par aaye non-image bytes par verdict NAHI
+  jata — pehle PIL verify, phir saaf "ye image nahi lagti" wala jawab.
+- **Vercel background thread — DONE.** Vercel par webhook processing
+  ab **default sync** hai (`WHATSAPP_PROCESS_SYNC=0` se hi background).
+- **UPI null fields — DONE.** Saare Gemini field None-safe (`_s()`);
+  "UTR FORMAT WRONG ('None')" / "Amount ₹None" khatm. PhonePe-jaisa
+  alphanumeric Transaction ID (T2312…) ab sahi format mana jata hai.
+- **Flags severity sort — DONE.** Sandesh aur UPI dono ke flags ab
+  severity ke hisaab se lage hain — FUTURE DATE / UTR WRONG jaise
+  decisive sanket WhatsApp reply ke pehle flags me dikhte hain.
+- **Fallback classifier — DONE.** Sirf 9:16 lambai par image 'upi'
+  NAHI banti; pakka sanket na ho to 'photo'.
+- **Memory guard — DONE.** `Image.MAX_IMAGE_PIXELS` cap (default
+  40 MP, env se badla ja sakta hai) + jaanch se pehle downscale
+  (ELA 2000px, Gemini 1024px). 81 MP kala PNG ab size gate se nikal
+  kar OOM NAHI kar sakta.
+- **google-genai migration — DONE.** EOL `google-generativeai` hata;
+  naya `google-genai` SDK, `response_mime_type="application/json"`,
+  model chain env `GEMINI_MODELS` se configurable aur **stable model
+  pehle** (Preview aakhir me). EXIF rotation ab har jaanch se pehle
+  apply hoti hai (`_load_rgb`).
+- **Privacy consent — DONE.** Home page par saaf notice: upload ki
+  gayi photo/screenshot AI jaanch ke liye Google Gemini ko jati hai,
+  server se turant delete hoti hai.
+
+## 🟡 Medium — kiye gaye
+- **Lookalike recall/precision — DONE.** Brand cores me hdfc/icici/axis
+  + incometax jode; hdfc-bank.com, icici-login.com, axis-bank-update.in,
+  kotakbank-secure.com, sbiyono-rewards.in, incometax-refund.in ab
+  sakht (30) pakde jate hain. False positive theek: official-domain ka
+  substring match ab label-boundary par hai (mysbi.co.in saaf), aur
+  edit-distance sirf 6+ akshar wale core par ≤1 (kodak.com, ruby.com,
+  robin.in ab red NAHI). Ek jaan-boojh chhoot: `axis.com` asal dusri
+  company (Axis Communications) hai, use lookalike NAHI mana jata.
+- **Word-boundary — DONE.** sim/won/fix/pin par \b aur lottery se bare
+  'won' hata; review ke 4 legit probe ("Simply update your address",
+  "card will expire", "I won the match… Rs 200", "Wonderful news!
+  salary Rs 45,000") ab red NAHI hote. KYC pattern do hisso me baanta:
+  band/block ki dhamki sakht (25); sirf expire/update tabhi jab saath
+  me jaldbazi/link ka pressure ho (20) — asli bank ka expiry reminder
+  ab phansta NAHI.
+- **Scam recall — DONE.** 7 naye pattern: bijli disconnect, .apk
+  install, "Hi mum" naya number, India Post redelivery fee, galat
+  transfer wapas maangna, Telegram stock tips, PAN inactive. Review ke
+  7 grey jaane wale sample ab pakde jate hain (regression test).
+- **Unknown par '?' — DONE.** Unknown verdict par number ki jagah
+  **?** dikhta hai (web + WhatsApp dono me); score andar None rehta hai.
+- **Video ek call — DONE.** 8 frame EK multi-image Gemini call me;
+  ek kharab frame skip hota hai, poori video fail NAHI hoti.
+- **ELA map downscale — DONE.** Result page ki ELA map 800px par
+  downscale — 12 MP par ~4 MB wala response khatm.
+- **Ops — DONE.** /check par saral rate limit (default 30/min/IP,
+  env `SACHCHECK_RATE_LIMIT`), form par loading sthiti ("⏳ Checking…"),
+  result par `Cache-Control: no-store`. Vercel entrypoint saaf kiya:
+  `vercel.json` ab sirf `api/index.py` ko function manta hai (root
+  `app.py` local chalane ke liye hai).
+
+## SKIPPED / PARTIAL (imaandari se)
+- **Video ki browser-side frame extraction** (review ka sujhav: browser
+  me 8 frame nikaal kar upload) — NAHI kiya: poora upload flow badalna
+  padta aur is round ke dayre se bahar tha. Server-side extraction +
+  ek combined call se rate-limit wala maksad pura ho gaya.
+- **Paid Gemini tier** (privacy ke liye review ka sujhav) — faisla
+  Ritik ka hai (paisa lagta hai); is round me sirf consent notice laga.
+- **Hindi detail text** (saare flag/detail abhi English me hain) —
+  NAHI badla: is round ka dayra bugs/honesty tha; bhasha wala kaam
+  alag round me behtar hoga.
+- **1930 helpline result page par** — pehle se hi footer me hai
+  ("report it on 1930"); UPI ke liye alag CTA ki jagah bank-verify
+  wali salah har UPI result me jod di gayi hai.
+- Dedupe ab bhi in-memory hai (restart par saaf) — round 1 wali seema
+  barkarar; bade scale par Redis/DB lagega.

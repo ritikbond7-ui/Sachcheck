@@ -34,6 +34,10 @@ FIXES.md          — Dec 2026 fix round ki poori report
 | Naam | Kaam |
 |---|---|
 | `GEMINI_API_KEY` | Photo/UPI/Video ki AI jaanch ke liye |
+| `GEMINI_MODELS` | Gemini model chain (comma-separated; default: stable model pehle, Preview aakhir me) |
+| `SACHCHECK_MAX_MESSAGE_CHARS` | Message jaanch ki text cap (default 5000) |
+| `SACHCHECK_MAX_IMAGE_PIXELS` | Image pixel cap / decompression-bomb guard (default 40000000) |
+| `SACHCHECK_RATE_LIMIT` | Ek IP se per-minute jaanch ki seema (default 30) |
 | `WHATSAPP_VERIFY_TOKEN` | Webhook verification ka khud banaya secret shabd |
 | `WHATSAPP_TOKEN` | Meta access token (bot ke reply ke liye) |
 | `WHATSAPP_PHONE_ID` | WhatsApp number ka Phone Number ID |
@@ -65,28 +69,43 @@ FIXES.md          — Dec 2026 fix round ki poori report
 - Gemini ke jawab strict validate hote hain (score 0-100 clamp, type
   check); image ke andar likha text AI ke liye instruction NAHI, sirf
   data hai (prompt-injection guard).
+- **Privacy/consent:** upload ki gayi photo/screenshot AI jaanch ke liye
+  **Google Gemini ko bheji jati hai** — ye baat home page par saaf likhi
+  hai. Server se file jaanch ke turant baad delete ho jati hai, par
+  Google ki taraf ki processing unki policy se chalti hai.
+- **Imaandar verdict policy:** UPI/document/voice/video jaanch **kabhi
+  green ("Trustworthy") NAHI** hoti — ye jaanchein paisa asal me
+  pahuncha ya document pakka asli hai, ye saabit hi NAHI kar sakti.
+  Unka behtareen natija hai "koi red flag nahi mila" + bank app me
+  verify karne ki salah. Unknown par number ki jagah **?** dikhta hai.
 
 ## Kaise kaam karta hai
 - Kaagaz: ELA (Error Level Analysis) + EXIF metadata jaanch (Pillow, piexif, NumPy)
 - UPI Screenshot: pehle image ki type pehchan, phir Gemini se amount/UTR/date
-  padhna + sakht niyam (UTR 12-digit format, future-date pakad) + ELA
-  (sirf JPEG par score) + editor-software signature
+  padhna + sakht niyam (UTR 12-digit format ya PhonePe-jaisa alphanumeric
+  transaction ID, future-date pakad) + ELA (sirf JPEG par score) +
+  editor-software signature. Flags severity ke hisaab se lage hote hain —
+  sabse khatarnak sabse pehle.
 - Sandesh: jaane-maane fraud patterns (English + Hindi) par niyam-based
   jaanch — bina API ke hamesha chalti hai; link jaanch me official-domain
   allowlist + lookalike-domain pakad bhi hai
-- Chehra/Video: Google Gemini API se vision jaanch + file-forensic caps;
-  video me poori video me bikhre 8 frame + static-video sanket
+- Chehra/Video: Google Gemini API (naya google-genai SDK) se vision
+  jaanch + file-forensic caps; video ke 8 frame EK hi combined call me
+  jate hain aur verdict sabse kharab segment tay karta hai (median NAHI)
+  + static-video sanket
 - Awaaz: WAV ki energy-variation jaanch (wave + NumPy) — kamzor signal,
   isiliye kam weight
 
 ## Tests
-`python -m pytest tests/ -q` — sandesh ke 56 asli-jaise message
-(scam + sahi, Hindi + English + Hinglish), core logic, WhatsApp webhook
-(signature/dedupe) aur Flask smoke tests.
+`python -m pytest tests/ -q` — kul **65 tests**: sandesh ke 56 asli-jaise
+message (scam + sahi, Hindi + English + Hinglish), core logic, WhatsApp
+webhook (signature/dedupe) aur Flask smoke tests, aur `test_round2.py`
+me verified review ke probe cases par bane regression tests.
 
 ## Credits / Dependencies
-Flask, Pillow, piexif, NumPy, OpenCV (headless), google-generativeai
-(Gemini API — Google). Koi bhi hissa kisi doosre project se copy nahi hai.
+Flask, Pillow, piexif, NumPy, OpenCV (headless), google-genai
+(Gemini API — Google; purana google-generativeai SDK EOL ho gaya tha).
+Koi bhi hissa kisi doosre project se copy nahi hai.
 
 ## Team DHT
 - Ritik Raj (CSIT 2F) — poora project build, pitch aur demo

@@ -38,8 +38,9 @@
     <span class="chip g">70+ · Trustworthy (only on positive proof)</span>
     <span class="chip o">50–69 · Suspicious</span>
     <span class="chip r">Below 50 · Not Trustworthy</span>
-    <span class="chip">❔ Unknown · no strong signs found — that is NOT a safety certificate</span>
+    <span class="chip">❔ Unknown · no red flags found — that is NOT a safety certificate</span>
   </div>
+  <p class="note" style="margin: 0 0 18px;">🔒 <b>Privacy:</b> photos and screenshots you upload are sent to <b>Google Gemini</b> for AI analysis, and are <b>deleted from our server right after the check</b>. Please do not upload anything you would not want processed by Google. UPI/document/voice/video checks can only say "no red flags found" — they can never prove something is genuine; always verify money in your own bank app.</p>
   <div class="grid">
     <div class="card">
       <h2>📄 Document Check</h2>
@@ -99,5 +100,15 @@
   <p class="note">If anything looks suspicious, never send money or personal details — report it on <b>1930</b> (cyber helpline).</p>
 </div>
 <footer>SachCheck · HacktoberFest '26 · Team DHT</footer>
+<script>
+  // Jaanch me 5-45 second lag sakte hain — button par spinner/sthiti
+  // dikhao taaki user ko lage hi nahi ki page atak gaya hai.
+  document.querySelectorAll('form').forEach(function (f) {
+    f.addEventListener('submit', function () {
+      var b = f.querySelector('button');
+      if (b) { b.disabled = true; b.textContent = '⏳ Checking… please wait'; }
+    });
+  });
+</script>
 </body>
 </html>

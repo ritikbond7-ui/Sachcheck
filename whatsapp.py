@@ -162,8 +162,11 @@ def text_verdict_reply(data, band_fn):
     wali purani virodhabhasi reply ab NAHI jati."""
     score = data["score"]
     unknown = data.get("unknown", False)
+    # Unknown par number NAHI — '?' (round 2: 65/100 dekh kar log
+    # 'zyadatar safe' samajh lete the)
+    score_txt = "?" if (unknown or score is None) else f"{score}/100"
     lines = ["🔍 *SachCheck — Message Jaanch*",
-             f"{_band_emoji(score, unknown)} Verdict: *{band_fn(score, unknown)}* (score {score}/100)"]
+             f"{_band_emoji(score, unknown)} Verdict: *{band_fn(score, unknown)}* (score {score_txt})"]
     flags = data.get("flags", [])
     if unknown:
         lines.append("Koi jaana-maana scam pattern nahi mila — lekin iska matlab "
@@ -189,8 +192,9 @@ def image_verdict_reply(data, signals, band_fn, kind_label="Screenshot"):
     """Image jaanch (UPI/photo/document) ke result se chhota reply."""
     score = data.get("score", 50)
     unknown = data.get("unknown", False)
+    score_txt = "?" if unknown else f"{score}/100"
     lines = [f"🔍 *SachCheck — {kind_label} Jaanch*",
-             f"{_band_emoji(score, unknown)} Verdict: *{band_fn(score, unknown)}* (score {score}/100)"]
+             f"{_band_emoji(score, unknown)} Verdict: *{band_fn(score, unknown)}* (score {score_txt})"]
     if data.get("summary"):
         lines.append(data["summary"])
     if unknown:
@@ -235,11 +239,16 @@ HELP_REPLY = ("Namaste! 🙏 Main *SachCheck* bot hu.\n"
 # ---------------------------------------------------------------- signature + dedupe
 def _signature_ok(raw_body):
     """X-Hub-Signature-256 ki jaanch. Secret set ho to galat/unsigned POST
-    reject. Secret set NA ho to (local dev) warning ke saath allow —
-    production me WHATSAPP_APP_SECRET ZAROOR set karo."""
+    reject. Round 2 — FAIL-CLOSED: production (Vercel) par secret set NA
+    ho to forged POST bhi reject hoga (pehle bina secret ke nakli POST
+    accept ho jata tha aur bot reply bhi kar deta tha). Sirf local dev
+    me (VERCEL env na ho) warning ke saath allow hai."""
     secret = _app_secret()
     if not secret:
-        log.warning("WHATSAPP_APP_SECRET set nahi hai — signature verification SKIP ho rahi hai (production me mat karna)")
+        if os.environ.get("VERCEL") or os.environ.get("WHATSAPP_REQUIRE_SIGNATURE") == "1":
+            log.error("WHATSAPP_APP_SECRET set nahi hai — production me signature fail-closed, POST reject")
+            return False
+        log.warning("WHATSAPP_APP_SECRET set nahi hai — signature verification SKIP ho rahi hai (sirf local dev ke liye)")
         return True
     sig = request.headers.get("X-Hub-Signature-256", "")
     if not sig.startswith("sha256="):
@@ -253,8 +262,9 @@ _seen_lock = threading.Lock()
 _SEEN_TTL = 3600  # 1 ghanta
 
 
-def _already_seen(message_id):
-    """Meta retry kare to wahi message dobara process NAHI hoga."""
+def _seen_before(message_id):
+    """Ye message pehle SAFALTA se process ho chuka hai? (Sirf check —
+    mark NAHI karta.)"""
     if not message_id:
         return False
     now = time.time()
@@ -262,10 +272,18 @@ def _already_seen(message_id):
         expired = [k for k, t in _seen_ids.items() if now - t > _SEEN_TTL]
         for k in expired:
             del _seen_ids[k]
-        if message_id in _seen_ids:
-            return True
-        _seen_ids[message_id] = now
-        return False
+        return message_id in _seen_ids
+
+
+def _mark_seen(message_id):
+    """Message ko tab mark karo jab wo SAFALTA se process ho jaye.
+    Round 2 fix: pehle dedupe processing se PEHLE id mark kar deta tha —
+    ek baar crash hue message par Meta ka retry bhi swallow ho jata tha
+    aur user ko hamesha ke liye silence mil jata tha."""
+    if not message_id:
+        return
+    with _seen_lock:
+        _seen_ids[message_id] = time.time()
 
 
 # ---------------------------------------------------------------- webhook
@@ -287,10 +305,16 @@ def whatsapp_incoming():
         log.warning("Webhook POST reject — signature galat/missing")
         return "Invalid signature", 403
     payload = request.get_json(silent=True) or {}
-    # Turant 200 — asli jaanch background me, taaki Meta timeout/retry
-    # karke duplicate na bheje. (WHATSAPP_PROCESS_SYNC=1 ho to test/debug
-    # ke liye yahin process hota hai.)
-    if os.environ.get("WHATSAPP_PROCESS_SYNC") == "1":
+    # Round 2: Vercel par background thread response ke baad FREEZE ho
+    # jata hai — bot ka reply shayad kabhi jata hi NAHI tha. Isiliye
+    # Vercel par default SYNC processing hai (WHATSAPP_PROCESS_SYNC=0
+    # karke hi background chalu hoga). Dusri jagah background hi rehta
+    # hai taaki Meta timeout/retry karke duplicate na bheje;
+    # WHATSAPP_PROCESS_SYNC=1 se kahin bhi sync kar sakte ho.
+    sync = (os.environ.get("WHATSAPP_PROCESS_SYNC") == "1"
+            or (bool(os.environ.get("VERCEL"))
+                and os.environ.get("WHATSAPP_PROCESS_SYNC") != "0"))
+    if sync:
         _process_payload(payload)
     else:
         threading.Thread(target=_process_payload, args=(payload,),
@@ -299,16 +323,22 @@ def whatsapp_incoming():
 
 
 def _process_payload(payload):
-    try:
-        for entry in payload.get("entry", []):
-            for change in entry.get("changes", []):
-                value = change.get("value", {})
-                for msg in value.get("messages", []):
-                    if _already_seen(msg.get("id")):
-                        continue  # Meta ka retry — duplicate reply NAHI
+    # Round 2: har message ka apna try/except — ek kharab message crash
+    # kare to usi payload ke BAAKI users ke message drop NAHI honge.
+    # Dedupe mark SAFAL processing ke BAAD lagta hai, taaki crash hue
+    # message par Meta ka retry sach me dobara try ho.
+    for entry in payload.get("entry", []):
+        for change in entry.get("changes", []):
+            value = change.get("value", {})
+            for msg in value.get("messages", []):
+                mid = msg.get("id")
+                if _seen_before(mid):
+                    continue  # pehle safalta se ho chuka — duplicate NAHI
+                try:
                     _handle_message(msg)
-    except Exception as e:
-        log.warning("Webhook processing error: %s", e)
+                    _mark_seen(mid)
+                except Exception as e:
+                    log.warning("Message process fail (id=%s): %s — mark NAHI kiya, Meta retry par dobara try hoga", mid, e)
 
 
 _KIND_LABELS = {"upi": "UPI Screenshot", "photo": "Photo", "document": "Document"}
@@ -321,6 +351,10 @@ def _handle_message(msg):
     if not sender:
         return
     mtype = msg.get("type")
+    if mtype in ("reaction", "ephemeral", "unsupported"):
+        # Round 2: emoji reaction / junk event par HELP_REPLY NAHI —
+        # chup-chaap ignore karo, ye koi jaanch ki request hi nahi hai.
+        return
     if mtype == "text":
         text = (msg.get("text", {}) or {}).get("body", "").strip()
         if len(text) < 10:
@@ -340,6 +374,17 @@ def _handle_message(msg):
         if raw is None:
             send_text(sender, "Photo download nahi ho payi 😔 Ek baar phir bhej kar dekho.")
             return
+        # Round 2: bytes sach me image hain ya nahi, pehle parkho —
+        # pehle non-image bytes par bhi "Unknown 60/100" jaisa verdict
+        # chala jata tha.
+        try:
+            import io as _io
+            from PIL import Image as _PILImage
+            with _PILImage.open(_io.BytesIO(raw)) as _im:
+                _im.verify()
+        except Exception:
+            send_text(sender, "Ye file ek sahi image nahi lagti 😔 Kripya photo ya screenshot dobara bhejiye.")
+            return
         ext = MIME_EXT.get(image.get("mime_type", ""), ".jpg")
         fname = image.get("filename") or ("whatsapp-image" + ext)
         tmp = tempfile.NamedTemporaryFile(delete=False, suffix=ext)
@@ -354,10 +399,10 @@ def _handle_message(msg):
                     send_text(sender, "Is screenshot ki jaanch nahi ho payi 😔 Thodi der baad phir try karo.")
                     return
             elif kind == "document":
-                score, flags, _anomaly, _diff = _refs["kaagaz_jaanch"](tmp.name)
+                score, flags, _anomaly, _diff, unknown = _refs["kaagaz_jaanch"](tmp.name)
                 data = {"score": score,
                         "flags": [name for name, _p in flags],
-                        "summary": None, "unknown": False}
+                        "summary": None, "unknown": unknown}
             else:  # photo
                 data, err = _refs["chehra_jaanch"](tmp.name, filename=fname)
                 if err:
